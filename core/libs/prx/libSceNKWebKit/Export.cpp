@@ -9215,14 +9215,6 @@ int APS5_VABI _ZN3JSC10IsoCellSet33parallelNotEmptyMarkedBlockSourceEv() {
     NotImplemented_nid_no_patch(__func__);
 }
 
-int APS5_VABI _ZN3JSC10JSCellLock10unlockSlowEv() {
-    NotImplemented_nid_no_patch(__func__);
-}
-
-int APS5_VABI _ZN3JSC10JSCellLock8lockSlowEv() {
-    NotImplemented_nid_no_patch(__func__);
-}
-
 int APS5_VABI _ZN3JSC10JSFunction11displayNameERNS_2VME() {
     NotImplemented_nid_no_patch(__func__);
 }

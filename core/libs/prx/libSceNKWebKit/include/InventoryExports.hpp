@@ -392,8 +392,6 @@ int APS5_VABI _ZN3JSC10Identifier4fromERNS_2VMEd();
 int APS5_VABI _ZN3JSC10Identifier4fromERNS_2VMEi();
 int APS5_VABI _ZN3JSC10Identifier4fromERNS_2VMEj();
 int APS5_VABI _ZN3JSC10IsoCellSet33parallelNotEmptyMarkedBlockSourceEv();
-int APS5_VABI _ZN3JSC10JSCellLock10unlockSlowEv();
-int APS5_VABI _ZN3JSC10JSCellLock8lockSlowEv();
 int APS5_VABI _ZN3JSC10JSFunction11displayNameERNS_2VME();
 int APS5_VABI _ZN3JSC10JSFunction21calculatedDisplayNameERNS_2VME();
 int APS5_VABI _ZN3JSC10JSFunction4nameERNS_2VME();
