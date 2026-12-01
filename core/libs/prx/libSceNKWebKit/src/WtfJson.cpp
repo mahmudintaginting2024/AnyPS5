@@ -73,40 +73,7 @@ char HexDigit(unsigned nibble) {
 
 void EscapeString(StringBuilder& builder, const StringImpl* string) {
     if (!string) return;
-    if (string->length && !string->data) throw std::invalid_argument("invalid WTF string storage");
-    const bool is8Bit = string->hashAndFlags & 4;
-    for (unsigned i = 0; i < string->length; ++i) {
-        const char16_t codeUnit = is8Bit ? static_cast<const unsigned char*>(string->data)[i] : static_cast<const char16_t*>(string->data)[i];
-        switch (codeUnit) {
-        case '\b':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\b");
-            continue;
-        case '\f':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\f");
-            continue;
-        case '\n':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\n");
-            continue;
-        case '\r':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\r");
-            continue;
-        case '\t':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\t");
-            continue;
-        case '\\':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\\\");
-            continue;
-        case '"':
-            NKWebKit::WtfAbi::AppendCString(builder, "\\\"");
-            continue;
-        }
-        if (codeUnit >= 32 && codeUnit < 127 && codeUnit != '<' && codeUnit != '>') {
-            NKWebKit::WtfAbi::AppendCharacter(builder, static_cast<unsigned char>(codeUnit));
-            continue;
-        }
-        const char escaped[] = {'\\', 'u', HexDigit(codeUnit >> 12), HexDigit(codeUnit >> 8), HexDigit(codeUnit >> 4), HexDigit(codeUnit), 0};
-        NKWebKit::WtfAbi::AppendCString(builder, escaped);
-    }
+    NKWebKit::JsonAbi::EscapeString(builder, NKWebKit::WtfAbi::StringView{string->data, string->length, (string->hashAndFlags & 4) != 0});
 }
 
 void APS5_VABI ValueWriteJSON(const Value* self, StringBuilder& output) {
@@ -258,6 +225,49 @@ void DestroyValueVector(Vector<Ref<Value>>& vec) {
 }
 
 }  // namespace
+
+namespace NKWebKit::JsonAbi {
+
+void EscapeString(StringBuilder& builder, WtfAbi::StringView string) {
+    if (string.length && !string.data) throw std::invalid_argument("invalid WTF string storage");
+    for (unsigned i = 0; i < string.length; ++i) {
+        if (builder.overflowed) return;
+        const char16_t codeUnit = string.is8Bit
+            ? static_cast<const unsigned char*>(string.data)[i]
+            : static_cast<const char16_t*>(string.data)[i];
+        switch (codeUnit) {
+        case '\b':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\b");
+            continue;
+        case '\f':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\f");
+            continue;
+        case '\n':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\n");
+            continue;
+        case '\r':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\r");
+            continue;
+        case '\t':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\t");
+            continue;
+        case '\\':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\\\");
+            continue;
+        case '"':
+            NKWebKit::WtfAbi::AppendCString(builder, "\\\"");
+            continue;
+        }
+        if (codeUnit >= 32 && codeUnit < 127 && codeUnit != '<' && codeUnit != '>') {
+            NKWebKit::WtfAbi::AppendCharacter(builder, static_cast<unsigned char>(codeUnit));
+            continue;
+        }
+        const char escaped[] = {'\\', 'u', HexDigit(codeUnit >> 12), HexDigit(codeUnit >> 8), HexDigit(codeUnit >> 4), HexDigit(codeUnit), 0};
+        NKWebKit::WtfAbi::AppendCString(builder, escaped);
+    }
+}
+
+}  // namespace NKWebKit::JsonAbi
 
 void APS5_VABI _ZN3WTF8JSONImpl5ValueC1Ev(Value* self) {
     InitValue(self, ValueType::Null);

@@ -74,4 +74,9 @@ void APS5_VABI _ZN3WTF3URL11setPasswordENS_10StringViewE(Jsc::WtfAbi::URL* self,
     Bridged(&Jsc::ApiBridge::setUrlPassword, __func__)(self, password);
 }
 
+void APS5_VABI _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(Jsc::WtfAbi::StringBuilder* builder, Jsc::WtfAbi::StringView string) {
+    if (!builder || (string.length && !string.characters)) throw std::invalid_argument(__func__);
+    Bridged(&Jsc::ApiBridge::escapeJsonString, __func__)(builder, string);
+}
+
 }

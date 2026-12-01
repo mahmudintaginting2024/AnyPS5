@@ -2,6 +2,7 @@
 #include "prx/libSceNKWebKit/include/UrlParserExports.hpp"
 #include "prx/libSceNKWebKit/include/WtfExports.hpp"
 #include "prx/libSceNKWebKit/src/Jsc.hpp"
+#include "prx/libSceNKWebKit/src/WtfJsonTypes.hpp"
 #include "prx/libSceNKWebKit/src/WtfTextAbi.hpp"
 
 #include <utility>
@@ -83,8 +84,14 @@ void* CreateWeakObjectMapBridge(const void* context, void* privateData, Jsc::Wea
         reinterpret_cast<JSWeakMapDestroyedCallback>(callback));
 }
 
+void EscapeJsonString(Jsc::WtfAbi::StringBuilder* builder, Jsc::WtfAbi::StringView string) {
+    JsonAbi::EscapeString(*reinterpret_cast<WtfAbi::StringBuilder*>(builder),
+        WtfAbi::StringView{string.characters, string.length, string.is8Bit});
+}
+
 constexpr Jsc::ApiBridge bridge{&MakeString, &HasPropertyForKey, &ResizeStringBuilder, &RemoveUrlFragmentIdentifier,
-    &WriteTextStreamIndent, &AppendNumberRespectingIntegers, &ConstructUrlFromBase, &SetPassword, &CreateWeakObjectMapBridge};
+    &WriteTextStreamIndent, &AppendNumberRespectingIntegers, &ConstructUrlFromBase, &SetPassword, &CreateWeakObjectMapBridge,
+    &EscapeJsonString};
 const bool bridgeRegistered = (RegisterApiBridge_nid_no_patch(&bridge), true);
 
 }

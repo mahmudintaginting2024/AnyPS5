@@ -27,6 +27,7 @@ enum class ValueType : int {
 };
 
 void Deref(const Value* value);
+void EscapeString(StringBuilder& builder, WtfAbi::StringView string);
 
 template<typename T>
 struct Ref {

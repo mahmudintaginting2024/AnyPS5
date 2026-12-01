@@ -24,6 +24,7 @@ unsigned indentCalls = 0;
 unsigned numberCalls = 0;
 unsigned constructCalls = 0;
 unsigned passwordCalls = 0;
+unsigned escapeCalls = 0;
 URL* lastUrl = nullptr;
 TextStream* lastStream = nullptr;
 int lastIndent = 0;
@@ -34,6 +35,8 @@ const String* lastRelative = nullptr;
 const void* lastEncoding = nullptr;
 URL* lastPasswordUrl = nullptr;
 StringView lastPassword{};
+StringBuilder* lastEscapeBuilder = nullptr;
+StringView lastEscapeString{};
 
 void RecordUrl(URL* url) {
     ++urlCalls;
@@ -66,6 +69,12 @@ void RecordPassword(URL* url, StringView password) {
     lastPassword = password;
 }
 
+void RecordEscapeJsonString(StringBuilder* builder, StringView string) {
+    ++escapeCalls;
+    lastEscapeBuilder = builder;
+    lastEscapeString = string;
+}
+
 template<typename Exception, typename Function>
 bool Throws(Function function) {
     try {
@@ -78,6 +87,10 @@ bool Throws(Function function) {
 
 bool SameUrl(const URL& url, const URL& reference) {
     return std::memcmp(&url, &reference, sizeof(URL)) == 0;
+}
+
+bool SameBuilder(const StringBuilder& builder, const StringBuilder& reference) {
+    return std::memcmp(&builder, &reference, sizeof(StringBuilder)) == 0;
 }
 
 struct alignas(8) StreamStorage {
@@ -106,10 +119,11 @@ struct Calls {
     unsigned number = numberCalls;
     unsigned construct = constructCalls;
     unsigned password = passwordCalls;
+    unsigned escape = escapeCalls;
 
     bool Unchanged() const {
         return url == urlCalls && indent == indentCalls && number == numberCalls && construct == constructCalls
-            && password == passwordCalls;
+            && password == passwordCalls && escape == escapeCalls;
     }
 };
 
@@ -127,6 +141,10 @@ void RequireUnbridged() {
     const URL constructedBefore = constructed;
     const StringStorage relative{};
     const char password[] = "pw";
+    StringBuilder builder{};
+    builder.length = 5;
+    builder.is8Bit = true;
+    const StringBuilder builderBefore = builder;
     const Calls calls{};
 
     Require(Throws<std::runtime_error>([&] { _ZN3WTF3URL24removeFragmentIdentifierEv(&url); }));
@@ -136,7 +154,11 @@ void RequireUnbridged() {
         _ZN3WTF3URLC1ERKS0_RKNS_6StringEPKNS_15URLTextEncodingE(&constructed, &url, Handle(relative), nullptr);
     }));
     Require(Throws<std::runtime_error>([&] { _ZN3WTF3URL11setPasswordENS_10StringViewE(&url, StringView{password, 2, true}); }));
-    Require(SameUrl(url, urlBefore) && SameStream(stream, streamBefore) && SameUrl(constructed, constructedBefore));
+    Require(Throws<std::runtime_error>([&] {
+        _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&builder, StringView{password, 2, true});
+    }));
+    Require(SameUrl(url, urlBefore) && SameStream(stream, streamBefore) && SameUrl(constructed, constructedBefore)
+        && SameBuilder(builder, builderBefore));
     Require(calls.Unchanged());
 }
 
@@ -146,6 +168,7 @@ void RequireNullArgumentsThrow() {
     URL url{};
     const URL base{};
     const StringStorage relative{};
+    StringBuilder builder{};
     const Calls calls{};
     Require(Throws<std::invalid_argument>([] { _ZN3WTF3URL24removeFragmentIdentifierEv(nullptr); }));
     Require(Throws<std::invalid_argument>([] { _ZN3WTF11writeIndentERNS_10TextStreamEi(nullptr, 1); }));
@@ -159,6 +182,15 @@ void RequireNullArgumentsThrow() {
     }));
     Require(Throws<std::invalid_argument>([&] { _ZN3WTF3URLC1ERKS0_RKNS_6StringEPKNS_15URLTextEncodingE(&url, &base, nullptr, nullptr); }));
     Require(Throws<std::invalid_argument>([] { _ZN3WTF3URL11setPasswordENS_10StringViewE(nullptr, StringView{nullptr, 0, true}); }));
+    Require(Throws<std::invalid_argument>([] {
+        _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(nullptr, StringView{nullptr, 0, true});
+    }));
+    Require(Throws<std::invalid_argument>([&] {
+        _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&builder, StringView{nullptr, 1, true});
+    }));
+    Require(Throws<std::invalid_argument>([&] {
+        _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&builder, StringView{nullptr, 2, false});
+    }));
     Require(calls.Unchanged());
 }
 
@@ -217,6 +249,35 @@ void TestUrlForwarding() {
     Require(SameUrl(target, targetBefore));
     Require(urlCalls == calls.url && indentCalls == calls.indent && numberCalls == calls.number);
     Require(constructCalls == calls.construct + 2);
+    Require(escapeCalls == calls.escape);
+}
+
+void TestJsonEscapeForwarding() {
+    const Calls calls{};
+    StringBuilder first{};
+    first.length = 11;
+    first.is8Bit = true;
+    const StringBuilder firstBefore = first;
+    StringBuilder second{};
+    second.length = 2;
+    second.is8Bit = false;
+
+    const char narrow[] = "a\"<b";
+    _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&first, StringView{narrow, 4, true});
+    Require(escapeCalls == calls.escape + 1 && lastEscapeBuilder == &first);
+    Require(lastEscapeString.characters == narrow && lastEscapeString.length == 4 && lastEscapeString.is8Bit);
+    Require(SameBuilder(first, firstBefore));
+
+    const char16_t wide[] = {u'x', 0x20AC};
+    _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&second, StringView{wide, 2, false});
+    Require(escapeCalls == calls.escape + 2 && lastEscapeBuilder == &second);
+    Require(lastEscapeString.characters == wide && lastEscapeString.length == 2 && !lastEscapeString.is8Bit);
+
+    _ZN3WTF8JSONImpl5Value12escapeStringERNS_13StringBuilderENS_10StringViewE(&second, StringView{nullptr, 0, true});
+    Require(escapeCalls == calls.escape + 3 && lastEscapeBuilder == &second);
+    Require(lastEscapeString.characters == nullptr && lastEscapeString.length == 0 && lastEscapeString.is8Bit);
+    Require(urlCalls == calls.url && indentCalls == calls.indent && numberCalls == calls.number);
+    Require(constructCalls == calls.construct && passwordCalls == calls.password);
 }
 
 }
@@ -231,11 +292,12 @@ int main() {
     RequireNullArgumentsThrow();
 
     const Jsc::ApiBridge full{nullptr, nullptr, nullptr, &RecordUrl, &RecordIndent, &RecordNumber, &RecordConstruct,
-        &RecordPassword};
+        &RecordPassword, nullptr, &RecordEscapeJsonString};
     RegisterApiBridge_nid_no_patch(&full);
     RequireNullArgumentsThrow();
     TestForwarding();
     TestUrlForwarding();
+    TestJsonEscapeForwarding();
 
     RegisterApiBridge_nid_no_patch(nullptr);
     RequireUnbridged();
