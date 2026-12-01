@@ -1,6 +1,8 @@
 // Derived from Source/WTF/wtf/ParkingLot.cpp@e12a212a531aeddc11259e8515671cf5188e038d
 // Derived from Source/WTF/wtf/Lock.cpp@e12a212a531aeddc11259e8515671cf5188e038d
 // Derived from Source/WTF/wtf/LockAlgorithmInlines.h@e12a212a531aeddc11259e8515671cf5188e038d
+// Derived from Source/WTF/wtf/CountingLock.h@e12a212a531aeddc11259e8515671cf5188e038d
+// Derived from Source/WTF/wtf/CountingLock.cpp@e12a212a531aeddc11259e8515671cf5188e038d
 // Derived from Source/WTF/wtf/Condition.h@e12a212a531aeddc11259e8515671cf5188e038d
 // Derived from Source/WTF/wtf/WordLock.cpp@e12a212a531aeddc11259e8515671cf5188e038d
 // Derived from Source/WTF/wtf/ReadWriteLock.cpp@e12a212a531aeddc11259e8515671cf5188e038d
@@ -256,6 +258,7 @@ namespace {
 using NKWebKit::WtfAbi::BeforeSleepLambda;
 using NKWebKit::WtfAbi::BinarySemaphore;
 using NKWebKit::WtfAbi::Condition;
+using NKWebKit::WtfAbi::CountingLock;
 using NKWebKit::WtfAbi::Lock;
 using NKWebKit::WtfAbi::ParkResult;
 using NKWebKit::WtfAbi::ReadWriteLock;
@@ -527,7 +530,24 @@ unsigned UnparkCount(const void* address, unsigned count) {
 
 constexpr TimeWithDynamicClockType Infinity{std::numeric_limits<double>::infinity(), WTF::ClockType::Wall};
 
-template<typename Word, Word IsHeldBit, Word HasParkedBit>
+template<typename Word>
+struct EmptyLockHooks {
+    static Word LockHook(Word value) { return value; }
+    static Word UnlockHook(Word value) { return value; }
+    static Word ParkHook(Word value) { return value; }
+    static Word HandoffHook(Word value) { return value; }
+};
+
+struct CountingLockHooks {
+    static constexpr std::uint32_t CountUnit = 4;
+
+    static std::uint32_t LockHook(std::uint32_t value) { return value + CountUnit; }
+    static std::uint32_t UnlockHook(std::uint32_t value) { return value; }
+    static std::uint32_t ParkHook(std::uint32_t value) { return value; }
+    static std::uint32_t HandoffHook(std::uint32_t value) { return value; }
+};
+
+template<typename Word, Word IsHeldBit, Word HasParkedBit, typename Hooks = EmptyLockHooks<Word>>
 struct LockAlgorithm {
     static constexpr Word Mask = IsHeldBit | HasParkedBit;
     static constexpr std::intptr_t BargingOpportunity = 0;
@@ -539,7 +559,7 @@ struct LockAlgorithm {
         for (;;) {
             Word currentValue = lock.load();
             if (!(currentValue & IsHeldBit)) {
-                if (lock.compare_exchange_weak(currentValue, static_cast<Word>(currentValue | IsHeldBit))) return;
+                if (lock.compare_exchange_weak(currentValue, Hooks::LockHook(static_cast<Word>(currentValue | IsHeldBit)))) return;
                 continue;
             }
             if (!(currentValue & HasParkedBit) && spinCount < SpinLimit) {
@@ -548,7 +568,7 @@ struct LockAlgorithm {
                 continue;
             }
             if (!(currentValue & HasParkedBit)) {
-                const Word newValue = currentValue | HasParkedBit;
+                const Word newValue = Hooks::ParkHook(static_cast<Word>(currentValue | HasParkedBit));
                 if (!lock.compare_exchange_weak(currentValue, newValue)) continue;
                 currentValue = newValue;
             }
@@ -567,15 +587,23 @@ struct LockAlgorithm {
             Word oldValue = lock.load();
             if ((oldValue & Mask) != IsHeldBit && (oldValue & Mask) != Mask) throw std::logic_error("WTF::Lock: invalid value for lock");
             if ((oldValue & Mask) == IsHeldBit) {
-                if (lock.compare_exchange_weak(oldValue, static_cast<Word>(oldValue & ~IsHeldBit))) return;
+                if (lock.compare_exchange_weak(oldValue, Hooks::UnlockHook(static_cast<Word>(oldValue & ~IsHeldBit)))) return;
                 continue;
             }
             UnparkOneWithCallback(&word, [&](UnparkResult result) -> std::intptr_t {
-                if (result.didUnparkThread && (fair || result.timeToBeFair)) return DirectHandoff;
+                if (result.didUnparkThread && (fair || result.timeToBeFair)) {
+                    Word value = lock.load();
+                    for (;;) {
+                        const Word newValue = Hooks::HandoffHook(value);
+                        if (newValue == value) break;
+                        if (lock.compare_exchange_weak(value, newValue)) break;
+                    }
+                    return DirectHandoff;
+                }
                 Word value = lock.load();
                 Word newValue;
                 do {
-                    newValue = value & ~Mask;
+                    newValue = Hooks::UnlockHook(static_cast<Word>(value & ~Mask));
                     if (result.mayHaveMoreThreads) newValue |= HasParkedBit;
                 } while (!lock.compare_exchange_weak(value, newValue));
                 return BargingOpportunity;
@@ -586,18 +614,19 @@ struct LockAlgorithm {
 
     static void LockWord(Word& word) {
         Word expected = 0;
-        if (std::atomic_ref<Word>(word).compare_exchange_weak(expected, IsHeldBit, std::memory_order_acquire)) return;
+        if (std::atomic_ref<Word>(word).compare_exchange_weak(expected, Hooks::LockHook(IsHeldBit), std::memory_order_acquire)) return;
         LockSlow(word);
     }
 
     static void UnlockWord(Word& word, bool fair) {
         Word expected = IsHeldBit;
-        if (std::atomic_ref<Word>(word).compare_exchange_weak(expected, 0, std::memory_order_release)) return;
+        if (std::atomic_ref<Word>(word).compare_exchange_weak(expected, Hooks::UnlockHook(0), std::memory_order_release)) return;
         UnlockSlow(word, fair);
     }
 };
 
 using DefaultLockAlgorithm = LockAlgorithm<std::uint8_t, 1, 2>;
+using CountingLockAlgorithm = LockAlgorithm<std::uint32_t, 1u, 2u, CountingLockHooks>;
 
 struct LockHolder {
     explicit LockHolder(Lock& held) : lock(held) { DefaultLockAlgorithm::LockWord(lock.byte); }
@@ -716,6 +745,14 @@ void APS5_VABI _ZN3WTF4Lock13safepointSlowEv(Lock* self) {
     auto& lock = Checked(self, "Lock::safepointSlow");
     DefaultLockAlgorithm::UnlockWord(lock.byte, true);
     DefaultLockAlgorithm::LockWord(lock.byte);
+}
+
+void APS5_VABI _ZN3WTF12CountingLock8lockSlowEv(CountingLock* self) {
+    CountingLockAlgorithm::LockSlow(Checked(self, "CountingLock::lockSlow").word);
+}
+
+void APS5_VABI _ZN3WTF12CountingLock10unlockSlowEv(CountingLock* self) {
+    CountingLockAlgorithm::UnlockSlow(Checked(self, "CountingLock::unlockSlow").word, false);
 }
 
 void APS5_VABI _ZN3WTF8WordLock8lockSlowEv(WordLock* self) {

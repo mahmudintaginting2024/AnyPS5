@@ -34,6 +34,10 @@ struct Lock {
     std::uint8_t byte;
 };
 
+struct CountingLock {
+    std::uint32_t word;
+};
+
 struct Condition {
     std::uint8_t hasWaiters;
 };
@@ -64,6 +68,8 @@ static_assert(std::is_trivially_copyable_v<ParkResult>);
 static_assert(sizeof(UnparkResult) == 3);
 static_assert(std::is_trivially_copyable_v<UnparkResult>);
 static_assert(sizeof(Lock) == 1);
+static_assert(sizeof(CountingLock) == 4);
+static_assert(alignof(CountingLock) == 4);
 static_assert(sizeof(Condition) == 1);
 static_assert(sizeof(WordLock) == 8);
 static_assert(sizeof(ReadWriteLock) == 12);
